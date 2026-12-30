@@ -130,11 +130,12 @@ function createInitialState(level = currentLevel) {
     cy: 405,
     length: 320,
     thickness: 14,
-    angle: 0.03,
+    angle: isTutorial ? 0 : 0.03,
     angularVelocity: 0,
     maxAngle: 0.32,
     active: true,
-    disturbanceAmp: isTutorial ? 0.08 : isHard ? 0.24 : 0.14,
+    disturbanceAmp: isTutorial ? 0.08 : isHard ? 0.25 : 0.19,
+    gravityFactor: isTutorial ? 240 : isHard ? 320 : 290,
     state: 'balanced',
   };
 
@@ -428,12 +429,12 @@ function update(dt) {
 
     const controlStrength = isInPenumbra(beam.cx) ? 0.35 : 1.0;
     const disturbance = Math.sin(elapsed * 1.1) * beam.disturbanceAmp;
-    beam.angularVelocity += (tiltInput * 0.9 * controlStrength + disturbance - beam.angle * 1.4) * dt;
+    beam.angularVelocity += (tiltInput * 0.95 * controlStrength + disturbance - beam.angle * 1.4) * dt;
     beam.angularVelocity *= 0.92;
     beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle + beam.angularVelocity * dt));
     beam.state = Math.abs(beam.angle) > 0.08 ? 'tilting' : 'balanced';
 
-    crystal.velocity += Math.sin(beam.angle) * 260 * dt;
+    crystal.velocity += Math.sin(beam.angle) * beam.gravityFactor * dt;
     crystal.velocity *= 0.985;
     crystal.offset += crystal.velocity * dt;
 

@@ -17,5 +17,8 @@ body {
 
 #gameCanvas {
   display: block;
-  background-color: #0d101d;
+  background-color: #0b0e1a;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.75);
+  border: 1px solid #1e293b;
+  cursor: crosshair;
 }

@@ -27,7 +27,7 @@ const MENU_BUTTONS = {
 
 const LEVEL_BUTTONS = [
   { level: 1, x: 260, y: 185, width: 440, height: 56, title: 'Level 1: The First Light', desc: 'Observatory dawn — master beat alignment' },
-  { level: 2, x: 260, y: 255, width: 440, height: 56, title: 'Level 2: Solar Penumbra', desc: 'Creeping penumbra & tilting crystal beam' },
+  { level: 2, x: 260, y: 255, width: 440, height: 56, title: 'Level 2: The Moving Shadow', desc: 'Creeping solar penumbra & tilting crystal beam' },
   { level: 3, x: 260, y: 325, width: 440, height: 56, title: 'Level 3: Eclipse Surge', desc: 'Faster beat, swift penumbra, strong tilt' },
 ];
 
@@ -39,7 +39,8 @@ const keys = { left: false, right: false };
 
 // App & Audio state
 let screen = 'menu'; // 'menu' | 'levels' | 'howto' | 'playing'
-let currentLevel = 2;
+let currentLevel = 1;
+let unlockedLevel = 1;
 let soundEnabled = true;
 let audioCtx = null;
 
@@ -230,6 +231,10 @@ canvas.addEventListener('pointerdown', (e) => {
   if (screen === 'levels') {
     for (const btn of LEVEL_BUTTONS) {
       if (isPointInRect(pos.x, pos.y, btn)) {
+        if (btn.level > unlockedLevel) {
+          playTone(180, 0.12, 'sawtooth', 0.08);
+          return;
+        }
         playTone(540, 0.1);
         createInitialState(btn.level);
         screen = 'playing';
@@ -285,6 +290,9 @@ canvas.addEventListener('pointerdown', (e) => {
         showFeedback(`${r.id} Synchronized!`);
         if (relays.every((relay) => relay.state === 'synced')) {
           gameState = 'won';
+          if (currentLevel >= unlockedLevel && unlockedLevel < 3) {
+            unlockedLevel = currentLevel + 1;
+          }
           playTone(880, 0.25);
           showFeedback('All Relays Synchronized!', 2.5);
         }
@@ -471,7 +479,12 @@ function drawLevelSelect() {
   ctx.fillText('SELECT LEVEL', LOGICAL_WIDTH / 2, 115);
 
   for (const btn of LEVEL_BUTTONS) {
-    drawButton(btn, btn.title, btn.desc);
+    const locked = btn.level > unlockedLevel;
+    drawButton(
+      btn,
+      locked ? `${btn.title} [LOCKED]` : btn.title,
+      locked ? `Complete Level ${btn.level - 1} to unlock` : btn.desc
+    );
   }
   drawButton(BACK_BTN);
 }

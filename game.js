@@ -57,6 +57,7 @@ let relays = [];
 let beam = null;
 let crystal = null;
 let penumbra = null;
+let umbra = null;
 
 function playTone(freq, duration = 0.12, type = 'sine', volume = 0.12) {
   if (!soundEnabled) return;
@@ -154,6 +155,15 @@ function createInitialState(level = currentLevel) {
     speed: isHard ? 98 : 68,
     active: !isTutorial,
     state: isTutorial ? 'inactive' : 'creeping',
+  };
+
+  umbra = {
+    x: 140,
+    y: 190,
+    vx: isHard ? 115 : 80,
+    vy: isHard ? 65 : 45,
+    radius: 72,
+    active: !isTutorial,
   };
 }
 
@@ -364,6 +374,19 @@ function update(dt) {
     penumbra.x += penumbra.speed * dt;
     if (penumbra.x - penumbra.width * 0.5 > LOGICAL_WIDTH) {
       penumbra.x = -penumbra.width * 0.5;
+    }
+  }
+
+  if (umbra.active) {
+    umbra.x += umbra.vx * dt;
+    umbra.y += umbra.vy * dt;
+    if (umbra.x - umbra.radius < PLAYFIELD.x || umbra.x + umbra.radius > PLAYFIELD.width) {
+      umbra.vx *= -1;
+      umbra.x = Math.max(PLAYFIELD.x + umbra.radius, Math.min(PLAYFIELD.width - umbra.radius, umbra.x));
+    }
+    if (umbra.y - umbra.radius < PLAYFIELD.y || umbra.y + umbra.radius > PLAYFIELD.y + PLAYFIELD.height) {
+      umbra.vy *= -1;
+      umbra.y = Math.max(PLAYFIELD.y + umbra.radius, Math.min(PLAYFIELD.y + PLAYFIELD.height - umbra.radius, umbra.y));
     }
   }
 
@@ -852,6 +875,30 @@ function drawPenumbra() {
   ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
 }
 
+function drawUmbra() {
+  if (!umbra.active) return;
+  const grad = ctx.createRadialGradient(umbra.x, umbra.y, umbra.radius * 0.35, umbra.x, umbra.y, umbra.radius);
+  grad.addColorStop(0, 'rgba(2, 4, 10, 0.88)');
+  grad.addColorStop(0.75, 'rgba(4, 6, 16, 0.65)');
+  grad.addColorStop(1, 'rgba(4, 6, 16, 0)');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(umbra.x, umbra.y, umbra.radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(umbra.x, umbra.y, umbra.radius * 0.72, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.6)';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('UMBRA', umbra.x, umbra.y);
+}
+
 function drawHUD() {
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(0, 0, LOGICAL_WIDTH, HUD_HEIGHT);
@@ -958,6 +1005,7 @@ function render() {
   drawRelays();
   drawTiltingBeamAndCrystal();
   drawPenumbra();
+  drawUmbra();
   drawFeedback();
   drawHUD();
   drawInstructionsBar();

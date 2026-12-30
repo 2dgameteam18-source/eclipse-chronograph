@@ -14,25 +14,34 @@ const PLAYFIELD = {
   height: LOGICAL_HEIGHT - HUD_HEIGHT - INSTRUCTIONS_HEIGHT,
 };
 
-const RETRY_BTN = {
-  x: LOGICAL_WIDTH - 106,
-  y: 10,
-  width: 90,
-  height: 28,
+const MENU_BTN_HUD = { x: LOGICAL_WIDTH - 204, y: 10, width: 88, height: 28 };
+const RETRY_BTN = { x: LOGICAL_WIDTH - 106, y: 10, width: 90, height: 28 };
+
+// Main Menu buttons
+const MENU_BUTTONS = {
+  play: { x: 350, y: 215, width: 260, height: 46, label: 'Play' },
+  levels: { x: 350, y: 275, width: 260, height: 46, label: 'Level Selection' },
+  howto: { x: 350, y: 335, width: 260, height: 46, label: 'How to Play' },
+  sound: { x: 350, y: 395, width: 260, height: 46, label: 'Sound: ON' },
 };
+
+const LEVEL_BUTTONS = [
+  { level: 1, x: 260, y: 185, width: 440, height: 56, title: 'Level 1: Tutorial Room', desc: 'Master beat alignment (hazards inactive)' },
+  { level: 2, x: 260, y: 255, width: 440, height: 56, title: 'Level 2: Solar Penumbra', desc: 'Creeping penumbra & tilting crystal beam' },
+  { level: 3, x: 260, y: 325, width: 440, height: 56, title: 'Level 3: Eclipse Surge', desc: 'Faster beat, swift penumbra, strong tilt' },
+];
+
+const BACK_BTN = { x: 380, y: 420, width: 200, height: 42, label: 'Back to Menu' };
 
 // Pointer & keyboard state
-const pointer = {
-  x: LOGICAL_WIDTH / 2,
-  y: LOGICAL_HEIGHT / 2,
-  inside: false,
-  down: false,
-};
+const pointer = { x: LOGICAL_WIDTH / 2, y: LOGICAL_HEIGHT / 2, inside: false, down: false };
+const keys = { left: false, right: false };
 
-const keys = {
-  left: false,
-  right: false,
-};
+// App & Audio state
+let screen = 'menu'; // 'menu' | 'levels' | 'howto' | 'playing'
+let currentLevel = 2;
+let soundEnabled = true;
+let audioCtx = null;
 
 // Game state
 let elapsed = 0;
@@ -41,28 +50,55 @@ let gameState = 'playing'; // 'playing' | 'won' | 'lost'
 let feedbackText = '';
 let feedbackTimer = 0;
 
-// Interactive objects (each with position, shape, and state)
 let masterBelt = null;
 let relays = [];
 let beam = null;
 let crystal = null;
 let penumbra = null;
 
-function createInitialState() {
+function playTone(freq, duration = 0.12, type = 'sine', volume = 0.12) {
+  if (!soundEnabled) return;
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch {
+    // Ignore audio errors if blocked by browser policy
+  }
+}
+
+function createInitialState(level = currentLevel) {
+  currentLevel = level;
   elapsed = 0;
   gameState = 'playing';
   feedbackText = '';
   feedbackTimer = 0;
+
+  const isTutorial = level === 1;
+  const isHard = level === 3;
 
   masterBelt = {
     x: 190,
     y: 248,
     width: 580,
     height: 30,
-    beatPeriod: 1.6,
-    beatTolerance: 0.22,
+    beatPeriod: isHard ? 1.25 : 1.6,
+    beatTolerance: isHard ? 0.18 : 0.22,
     beatProgress: 0,
-    state: 'idle', // 'idle' | 'on_beat'
+    state: 'idle',
   };
 
   relays = [
@@ -77,26 +113,29 @@ function createInitialState() {
     cy: 405,
     length: 320,
     thickness: 14,
-    angle: 0.03,
+    angle: isTutorial ? 0 : 0.03,
     angularVelocity: 0,
     maxAngle: 0.32,
-    state: 'balanced', // 'balanced' | 'tilting' | 'collapsed'
+    active: !isTutorial,
+    disturbanceAmp: isHard ? 0.24 : 0.14,
+    state: 'balanced',
   };
 
   crystal = {
-    offset: 0, // position along beam (-length/2 .. +length/2)
+    offset: 0,
     velocity: 0,
-    size: 13, // diamond half-size
+    size: 13,
     safeZone: 32,
     maxOffset: 145,
-    state: 'centered', // 'centered' | 'drifting' | 'shattered'
+    state: 'centered',
   };
 
   penumbra = {
     x: -140,
     width: 190,
-    speed: 68,
-    state: 'creeping',
+    speed: isHard ? 98 : 68,
+    active: !isTutorial,
+    state: isTutorial ? 'inactive' : 'creeping',
   };
 }
 
@@ -105,20 +144,15 @@ function resizeCanvas() {
     window.innerWidth / LOGICAL_WIDTH,
     window.innerHeight / LOGICAL_HEIGHT
   );
-  const displayWidth = Math.floor(LOGICAL_WIDTH * scale);
-  const displayHeight = Math.floor(LOGICAL_HEIGHT * scale);
-
   canvas.width = LOGICAL_WIDTH;
   canvas.height = LOGICAL_HEIGHT;
-  canvas.style.width = `${displayWidth}px`;
-  canvas.style.height = `${displayHeight}px`;
+  canvas.style.width = `${Math.floor(LOGICAL_WIDTH * scale)}px`;
+  canvas.style.height = `${Math.floor(LOGICAL_HEIGHT * scale)}px`;
 }
 
 function mapPointerToLogical(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) {
-    return { x: 0, y: 0 };
-  }
+  if (rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
   return {
     x: ((clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
     y: ((clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
@@ -136,7 +170,7 @@ function isPointInCircle(px, py, cx, cy, radius) {
 }
 
 function isInPenumbra(x) {
-  return Math.abs(x - penumbra.x) <= penumbra.width * 0.5;
+  return penumbra.active && Math.abs(x - penumbra.x) <= penumbra.width * 0.5;
 }
 
 function showFeedback(text, duration = 1.0) {
@@ -162,28 +196,82 @@ canvas.addEventListener('pointerdown', (e) => {
   pointer.y = pos.y;
   pointer.down = true;
 
+  if (screen === 'menu') {
+    if (isPointInRect(pos.x, pos.y, MENU_BUTTONS.play)) {
+      playTone(520, 0.1);
+      createInitialState(currentLevel);
+      screen = 'playing';
+    } else if (isPointInRect(pos.x, pos.y, MENU_BUTTONS.levels)) {
+      playTone(440, 0.08);
+      screen = 'levels';
+    } else if (isPointInRect(pos.x, pos.y, MENU_BUTTONS.howto)) {
+      playTone(440, 0.08);
+      screen = 'howto';
+    } else if (isPointInRect(pos.x, pos.y, MENU_BUTTONS.sound)) {
+      soundEnabled = !soundEnabled;
+      MENU_BUTTONS.sound.label = `Sound: ${soundEnabled ? 'ON' : 'OFF'}`;
+      if (soundEnabled) playTone(660, 0.1);
+    }
+    return;
+  }
+
+  if (screen === 'levels') {
+    for (const btn of LEVEL_BUTTONS) {
+      if (isPointInRect(pos.x, pos.y, btn)) {
+        playTone(540, 0.1);
+        createInitialState(btn.level);
+        screen = 'playing';
+        return;
+      }
+    }
+    if (isPointInRect(pos.x, pos.y, BACK_BTN)) {
+      playTone(380, 0.08);
+      screen = 'menu';
+    }
+    return;
+  }
+
+  if (screen === 'howto') {
+    if (isPointInRect(pos.x, pos.y, BACK_BTN)) {
+      playTone(380, 0.08);
+      screen = 'menu';
+    }
+    return;
+  }
+
+  // Playing screen
+  if (isPointInRect(pos.x, pos.y, MENU_BTN_HUD)) {
+    playTone(380, 0.08);
+    screen = 'menu';
+    return;
+  }
+
   if (isPointInRect(pos.x, pos.y, RETRY_BTN)) {
-    createInitialState();
+    playTone(440, 0.08);
+    createInitialState(currentLevel);
     return;
   }
 
   if (gameState !== 'playing') return;
 
-  // Check relay clicks
   for (const r of relays) {
     if (r.state !== 'synced' && isPointInCircle(pos.x, pos.y, r.x, r.y, r.radius + 6)) {
       if (isInPenumbra(r.x)) {
+        playTone(180, 0.15, 'sawtooth', 0.08);
         showFeedback(`${r.id} shadowed by penumbra!`);
         return;
       }
       if (masterBelt.state === 'on_beat') {
         r.state = 'synced';
+        playTone(680, 0.14);
         showFeedback(`${r.id} Synchronized!`);
         if (relays.every((relay) => relay.state === 'synced')) {
           gameState = 'won';
+          playTone(880, 0.25);
           showFeedback('All Relays Synchronized!', 2.5);
         }
       } else {
+        playTone(260, 0.1, 'triangle');
         showFeedback('Wait for the center beat!');
       }
       return;
@@ -198,7 +286,9 @@ canvas.addEventListener('pointerup', () => {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
   if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
-  if (e.key === 'r' || e.key === 'R') createInitialState();
+  if ((e.key === 'r' || e.key === 'R') && screen === 'playing') {
+    createInitialState(currentLevel);
+  }
 });
 
 window.addEventListener('keyup', (e) => {
@@ -207,67 +297,169 @@ window.addEventListener('keyup', (e) => {
 });
 
 function update(dt) {
+  if (screen !== 'playing') return;
+
   if (feedbackTimer > 0) {
     feedbackTimer = Math.max(0, feedbackTimer - dt);
   }
-
   if (gameState !== 'playing') return;
 
   elapsed += dt;
 
-  // Update master beat
   masterBelt.beatProgress = (elapsed % masterBelt.beatPeriod) / masterBelt.beatPeriod;
   const onBeat =
     masterBelt.beatProgress <= masterBelt.beatTolerance ||
     masterBelt.beatProgress >= 1 - masterBelt.beatTolerance;
   masterBelt.state = onBeat ? 'on_beat' : 'idle';
 
-  // Update creeping solar penumbra
-  penumbra.x += penumbra.speed * dt;
-  if (penumbra.x - penumbra.width * 0.5 > LOGICAL_WIDTH) {
-    penumbra.x = -penumbra.width * 0.5;
+  if (penumbra.active) {
+    penumbra.x += penumbra.speed * dt;
+    if (penumbra.x - penumbra.width * 0.5 > LOGICAL_WIDTH) {
+      penumbra.x = -penumbra.width * 0.5;
+    }
   }
 
-  // Update relay shadow state
   for (const r of relays) {
     if (r.state !== 'synced') {
       r.state = isInPenumbra(r.x) ? 'blocked' : 'unsynced';
     }
   }
 
-  // Beam control input (keyboard or pointer hold on left/right side of beam)
-  let tiltInput = 0;
-  if (keys.left) tiltInput -= 1;
-  if (keys.right) tiltInput += 1;
-  if (pointer.down && pointer.y > 320 && pointer.y < PLAYFIELD.y + PLAYFIELD.height) {
-    tiltInput += pointer.x < beam.cx ? -1 : 1;
+  if (beam.active) {
+    let tiltInput = 0;
+    if (keys.left) tiltInput -= 1;
+    if (keys.right) tiltInput += 1;
+    if (pointer.down && pointer.y > 320 && pointer.y < PLAYFIELD.y + PLAYFIELD.height) {
+      tiltInput += pointer.x < beam.cx ? -1 : 1;
+    }
+
+    const controlStrength = isInPenumbra(beam.cx) ? 0.35 : 1.0;
+    const disturbance = Math.sin(elapsed * 1.1) * beam.disturbanceAmp;
+    beam.angularVelocity += (tiltInput * 0.9 * controlStrength + disturbance - beam.angle * 1.4) * dt;
+    beam.angularVelocity *= 0.92;
+    beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle + beam.angularVelocity * dt));
+    beam.state = Math.abs(beam.angle) > 0.08 ? 'tilting' : 'balanced';
+
+    crystal.velocity += Math.sin(beam.angle) * 260 * dt;
+    crystal.velocity *= 0.985;
+    crystal.offset += crystal.velocity * dt;
+
+    if (Math.abs(crystal.offset) > crystal.maxOffset) {
+      crystal.state = 'shattered';
+      beam.state = 'collapsed';
+      gameState = 'lost';
+      playTone(140, 0.3, 'sawtooth', 0.14);
+      showFeedback('Crystal Payload Shattered!', 2.5);
+    } else if (Math.abs(crystal.offset) <= crystal.safeZone) {
+      crystal.state = 'centered';
+    } else {
+      crystal.state = 'drifting';
+    }
   }
+}
 
-  // Penumbra dampens beam control if beam center is shadowed
-  const controlStrength = isInPenumbra(beam.cx) ? 0.35 : 1.0;
+function drawButton(btn, label = btn.label, sublabel = '') {
+  const hovered = pointer.inside && isPointInRect(pointer.x, pointer.y, btn);
+  ctx.fillStyle = hovered ? '#1e293b' : '#0f172a';
+  ctx.strokeStyle = hovered ? '#38bdf8' : '#475569';
+  ctx.lineWidth = hovered ? 2.5 : 1.5;
+  ctx.beginPath();
+  ctx.roundRect(btn.x, btn.y, btn.width, btn.height, 8);
+  ctx.fill();
+  ctx.stroke();
 
-  // Gentle solar disturbance + player counter-tilt
-  const disturbance = Math.sin(elapsed * 1.1) * 0.14;
-  beam.angularVelocity += (tiltInput * 0.9 * controlStrength + disturbance - beam.angle * 1.4) * dt;
-  beam.angularVelocity *= 0.92;
-  beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle + beam.angularVelocity * dt));
-  beam.state = Math.abs(beam.angle) > 0.08 ? 'tilting' : 'balanced';
+  ctx.fillStyle = hovered ? '#f8fafc' : '#e2e8f0';
+  ctx.font = '700 16px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, btn.x + btn.width / 2, btn.y + (sublabel ? btn.height / 2 - 9 : btn.height / 2));
 
-  // Crystal physics on the tilting beam
-  crystal.velocity += Math.sin(beam.angle) * 260 * dt;
-  crystal.velocity *= 0.985;
-  crystal.offset += crystal.velocity * dt;
-
-  if (Math.abs(crystal.offset) > crystal.maxOffset) {
-    crystal.state = 'shattered';
-    beam.state = 'collapsed';
-    gameState = 'lost';
-    showFeedback('Crystal Payload Shattered!', 2.5);
-  } else if (Math.abs(crystal.offset) <= crystal.safeZone) {
-    crystal.state = 'centered';
-  } else {
-    crystal.state = 'drifting';
+  if (sublabel) {
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '500 12px system-ui, sans-serif';
+    ctx.fillText(sublabel, btn.x + btn.width / 2, btn.y + btn.height / 2 + 11);
   }
+}
+
+function drawMenuBackdrop() {
+  const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+  grad.addColorStop(0, '#060812');
+  grad.addColorStop(1, '#0f172a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+
+  // Subtle observatory eclipse motif
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(LOGICAL_WIDTH / 2, 118, 52, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#060812';
+  ctx.beginPath();
+  ctx.arc(LOGICAL_WIDTH / 2 + 10, 114, 46, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawMainMenu() {
+  drawMenuBackdrop();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 34px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ECLIPSE CHRONOGRAPH', LOGICAL_WIDTH / 2, 120);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '500 13px system-ui, sans-serif';
+  ctx.fillText(`Selected: Level ${currentLevel}`, LOGICAL_WIDTH / 2, 165);
+
+  drawButton(MENU_BUTTONS.play);
+  drawButton(MENU_BUTTONS.levels);
+  drawButton(MENU_BUTTONS.howto);
+  drawButton(MENU_BUTTONS.sound);
+}
+
+function drawLevelSelect() {
+  drawMenuBackdrop();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 28px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SELECT LEVEL', LOGICAL_WIDTH / 2, 115);
+
+  for (const btn of LEVEL_BUTTONS) {
+    drawButton(btn, btn.title, btn.desc);
+  }
+  drawButton(BACK_BTN);
+}
+
+function drawHowToPlay() {
+  drawMenuBackdrop();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 28px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('HOW TO PLAY', LOGICAL_WIDTH / 2, 110);
+
+  const lines = [
+    '1. Watch the amber pulse on the Master Beat Belt.',
+    '2. Click each staggered balcony relay when the pulse enters the center beat zone.',
+    '3. Keep the fragile crystal centered on the tilting beam using A / D (or click beam sides).',
+    '4. Time every adjustment around creeping solar penumbras — shadowed relays are blocked!',
+    '5. Press R or click Retry anytime to reset the room.',
+  ];
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '500 15px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  lines.forEach((line, i) => {
+    ctx.fillText(line, 150, 185 + i * 38);
+  });
+
+  drawButton(BACK_BTN);
 }
 
 function drawBackground() {
@@ -277,7 +469,6 @@ function drawBackground() {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
 
-  // Observatory dome arch & ribs
   ctx.save();
   ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
   ctx.lineWidth = 2;
@@ -294,7 +485,6 @@ function drawBackground() {
   }
   ctx.restore();
 
-  // Observatory balconies
   ctx.fillStyle = '#0f1629';
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.5;
@@ -377,10 +567,7 @@ function drawRelays() {
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(r.x, r.y);
-    ctx.lineTo(
-      r.x + Math.cos(angle) * (r.radius - 7),
-      r.y + Math.sin(angle) * (r.radius - 7)
-    );
+    ctx.lineTo(r.x + Math.cos(angle) * (r.radius - 7), r.y + Math.sin(angle) * (r.radius - 7));
     ctx.stroke();
 
     ctx.fillStyle = r.state === 'synced' ? '#38bdf8' : r.state === 'blocked' ? '#64748b' : '#f8fafc';
@@ -393,8 +580,8 @@ function drawRelays() {
 function drawTiltingBeamAndCrystal() {
   ctx.save();
   ctx.translate(beam.cx, beam.cy);
+  if (!beam.active) ctx.globalAlpha = 0.35;
 
-  // Fulcrum
   ctx.fillStyle = '#334155';
   ctx.beginPath();
   ctx.moveTo(-18, 28);
@@ -403,7 +590,6 @@ function drawTiltingBeamAndCrystal() {
   ctx.closePath();
   ctx.fill();
 
-  // Tilting beam
   ctx.rotate(beam.angle);
   ctx.fillStyle = '#1e293b';
   ctx.strokeStyle = beam.state === 'collapsed' ? '#ef4444' : '#64748b';
@@ -413,11 +599,9 @@ function drawTiltingBeamAndCrystal() {
   ctx.fill();
   ctx.stroke();
 
-  // Center safe zone
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
   ctx.strokeRect(-crystal.safeZone, -beam.thickness / 2 - 2, crystal.safeZone * 2, beam.thickness + 4);
 
-  // Fragile crystal payload
   if (crystal.state !== 'shattered') {
     ctx.fillStyle = crystal.state === 'centered' ? '#38bdf8' : '#f59e0b';
     ctx.strokeStyle = '#e0f2fe';
@@ -434,13 +618,18 @@ function drawTiltingBeamAndCrystal() {
 
   ctx.restore();
 
-  ctx.fillStyle = '#94a3b8';
+  ctx.fillStyle = beam.active ? '#94a3b8' : 'rgba(148, 163, 184, 0.45)';
   ctx.font = '600 11px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('TILTING BEAM & CRYSTAL PAYLOAD (A/D or Click Sides)', beam.cx, beam.cy + 46);
+  ctx.fillText(
+    beam.active ? 'TILTING BEAM & CRYSTAL PAYLOAD (A/D or Click Sides)' : 'CRYSTAL BEAM: INACTIVE (TUTORIAL)',
+    beam.cx,
+    beam.cy + 46
+  );
 }
 
 function drawPenumbra() {
+  if (!penumbra.active) return;
   const halfW = penumbra.width * 0.5;
   const grad = ctx.createLinearGradient(penumbra.x - halfW, 0, penumbra.x + halfW, 0);
   grad.addColorStop(0, 'rgba(4, 6, 14, 0)');
@@ -467,29 +656,18 @@ function drawHUD() {
   ctx.font = '700 16px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('ECLIPSE CHRONOGRAPH', 18, HUD_HEIGHT / 2);
+  ctx.fillText(`ECLIPSE CHRONOGRAPH — LVL ${currentLevel}`, 18, HUD_HEIGHT / 2);
 
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.fillText(
     `Relays: ${syncedCount}/${relays.length}   |   Crystal: ${crystal.state.toUpperCase()}`,
-    255,
+    315,
     HUD_HEIGHT / 2
   );
 
-  const hovered = pointer.inside && isPointInRect(pointer.x, pointer.y, RETRY_BTN);
-  ctx.fillStyle = hovered ? '#334155' : '#1e293b';
-  ctx.strokeStyle = hovered ? '#38bdf8' : '#475569';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.roundRect(RETRY_BTN.x, RETRY_BTN.y, RETRY_BTN.width, RETRY_BTN.height, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#f1f5f9';
-  ctx.font = '600 13px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('Retry', RETRY_BTN.x + RETRY_BTN.width / 2, RETRY_BTN.y + RETRY_BTN.height / 2);
+  drawButton(MENU_BTN_HUD, 'Menu');
+  drawButton(RETRY_BTN, 'Retry');
 }
 
 function drawInstructionsBar() {
@@ -535,6 +713,19 @@ function drawFeedback() {
 function render() {
   ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
+  if (screen === 'menu') {
+    drawMainMenu();
+    return;
+  }
+  if (screen === 'levels') {
+    drawLevelSelect();
+    return;
+  }
+  if (screen === 'howto') {
+    drawHowToPlay();
+    return;
+  }
+
   drawBackground();
   drawMasterBelt();
   drawRelays();
@@ -555,7 +746,7 @@ function gameLoop(timestamp) {
   requestAnimationFrame(gameLoop);
 }
 
-createInitialState();
+createInitialState(currentLevel);
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 requestAnimationFrame(gameLoop);

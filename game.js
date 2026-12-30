@@ -201,6 +201,14 @@ function isInPenumbra(x) {
   return penumbra.active && Math.abs(x - penumbra.x) <= penumbra.width * 0.5;
 }
 
+function isInUmbra(x, y) {
+  return umbra.active && isPointInCircle(x, y, umbra.x, umbra.y, umbra.radius);
+}
+
+function isRelayShadowed(r) {
+  return isInPenumbra(r.x) || isInUmbra(r.x, r.y);
+}
+
 function showFeedback(text, duration = 1.0) {
   feedbackText = text;
   feedbackTimer = duration;
@@ -294,9 +302,9 @@ canvas.addEventListener('pointerdown', (e) => {
 
   for (const r of relays) {
     if (r.state !== 'synced' && isPointInCircle(pos.x, pos.y, r.x, r.y, r.radius + 6)) {
-      if (isInPenumbra(r.x)) {
+      if (isRelayShadowed(r)) {
         playTone(180, 0.15, 'sawtooth', 0.08);
-        showFeedback(`${r.id} shadowed by penumbra!`);
+        showFeedback(`${r.id} blocked by shadow!`);
         return;
       }
       if (masterBelt.state === 'on_beat') {
@@ -392,7 +400,7 @@ function update(dt) {
 
   for (const r of relays) {
     if (r.state !== 'synced') {
-      r.state = isInPenumbra(r.x) ? 'blocked' : 'unsynced';
+      r.state = isRelayShadowed(r) ? 'blocked' : 'unsynced';
     }
   }
 

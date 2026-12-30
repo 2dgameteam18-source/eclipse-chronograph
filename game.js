@@ -123,11 +123,11 @@ function createInitialState(level = currentLevel) {
     cy: 405,
     length: 320,
     thickness: 14,
-    angle: isTutorial ? 0 : 0.03,
+    angle: 0.03,
     angularVelocity: 0,
     maxAngle: 0.32,
-    active: !isTutorial,
-    disturbanceAmp: isHard ? 0.24 : 0.14,
+    active: true,
+    disturbanceAmp: isTutorial ? 0.08 : isHard ? 0.24 : 0.14,
     state: 'balanced',
   };
 
@@ -731,6 +731,15 @@ function drawTiltingBeamAndCrystal() {
   ctx.strokeRect(-crystal.safeZone, -beam.thickness / 2 - 2, crystal.safeZone * 2, beam.thickness + 4);
 
   if (crystal.state !== 'shattered') {
+    const cy = -beam.thickness / 2 - crystal.size;
+    const glow = ctx.createRadialGradient(crystal.offset, cy, 2, crystal.offset, cy, crystal.size * 2.6);
+    glow.addColorStop(0, crystal.state === 'centered' ? 'rgba(56, 189, 248, 0.7)' : 'rgba(245, 158, 11, 0.7)');
+    glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(crystal.offset, cy, crystal.size * 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = crystal.state === 'centered' ? '#38bdf8' : '#f59e0b';
     ctx.strokeStyle = '#e0f2fe';
     ctx.lineWidth = 1.5;

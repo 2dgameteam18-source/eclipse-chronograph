@@ -518,14 +518,25 @@ function drawHowToPlay() {
 
 function drawBackground() {
   const isFirstLight = currentLevel === 1;
+  const isMovingShadow = currentLevel === 2;
+
   const skyGrad = ctx.createLinearGradient(0, PLAYFIELD.y, 0, PLAYFIELD.y + PLAYFIELD.height);
-  skyGrad.addColorStop(0, '#060812');
-  skyGrad.addColorStop(0.7, isFirstLight ? '#131b33' : '#0b1020');
-  skyGrad.addColorStop(1, isFirstLight ? '#2a1f2d' : '#0b1020');
+  if (isFirstLight) {
+    skyGrad.addColorStop(0, '#060812');
+    skyGrad.addColorStop(0.7, '#131b33');
+    skyGrad.addColorStop(1, '#2a1f2d');
+  } else if (isMovingShadow) {
+    skyGrad.addColorStop(0, '#070412');
+    skyGrad.addColorStop(0.65, '#170d2b');
+    skyGrad.addColorStop(1, '#241028');
+  } else {
+    skyGrad.addColorStop(0, '#060812');
+    skyGrad.addColorStop(1, '#0b1020');
+  }
   ctx.fillStyle = skyGrad;
   ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
 
-  // First Light horizon glow in Level 1
+  // Level-specific atmospheric lighting
   if (isFirstLight) {
     const dawnGlow = ctx.createRadialGradient(
       LOGICAL_WIDTH / 2,
@@ -539,16 +550,28 @@ function drawBackground() {
     dawnGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
     ctx.fillStyle = dawnGlow;
     ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
+  } else if (isMovingShadow) {
+    // Eclipsed corona glow in upper dome
+    const corona = ctx.createRadialGradient(LOGICAL_WIDTH / 2, 138, 30, LOGICAL_WIDTH / 2, 138, 280);
+    corona.addColorStop(0, 'rgba(167, 139, 250, 0.22)');
+    corona.addColorStop(0.6, 'rgba(244, 63, 94, 0.08)');
+    corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = corona;
+    ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
   }
 
   ctx.save();
-  ctx.strokeStyle = isFirstLight ? 'rgba(100, 116, 139, 0.45)' : 'rgba(51, 65, 85, 0.35)';
+  ctx.strokeStyle = isFirstLight
+    ? 'rgba(100, 116, 139, 0.45)'
+    : isMovingShadow
+    ? 'rgba(139, 92, 246, 0.32)'
+    : 'rgba(51, 65, 85, 0.35)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(LOGICAL_WIDTH / 2, 470, 410, Math.PI, 0, false);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+  ctx.strokeStyle = isMovingShadow ? 'rgba(91, 33, 182, 0.3)' : 'rgba(30, 41, 59, 0.45)';
   ctx.lineWidth = 1.2;
   for (let i = -2; i <= 2; i++) {
     ctx.beginPath();
@@ -558,8 +581,8 @@ function drawBackground() {
   ctx.restore();
 
   // Observatory balcony platforms
-  ctx.fillStyle = '#0f1629';
-  ctx.strokeStyle = isFirstLight ? '#334155' : '#1e293b';
+  ctx.fillStyle = isMovingShadow ? '#120e24' : '#0f1629';
+  ctx.strokeStyle = isFirstLight ? '#334155' : isMovingShadow ? '#5b21b6' : '#1e293b';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(75, 145, 340, 44, 8);
@@ -571,18 +594,18 @@ function drawBackground() {
   ctx.fill();
   ctx.stroke();
 
-  // Glowing observatory lanterns / beacons on platforms
+  // Glowing observatory beacons on platforms
   const beacons = [100, 390, 570, 860];
   for (const bx of beacons) {
     const glow = ctx.createRadialGradient(bx, 145, 2, bx, 145, 22);
-    glow.addColorStop(0, 'rgba(251, 191, 36, 0.65)');
-    glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    glow.addColorStop(0, isMovingShadow ? 'rgba(167, 139, 250, 0.7)' : 'rgba(251, 191, 36, 0.65)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(bx, 145, 22, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = isMovingShadow ? '#ddd6fe' : '#fef08a';
     ctx.beginPath();
     ctx.arc(bx, 145, 3.5, 0, Math.PI * 2);
     ctx.fill();

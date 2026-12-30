@@ -47,6 +47,7 @@ let audioCtx = null;
 // Game state
 let elapsed = 0;
 let lastTime = 0;
+let score = 0;
 let gameState = 'playing'; // 'playing' | 'won' | 'lost'
 let feedbackText = '';
 let feedbackTimer = 0;
@@ -86,6 +87,7 @@ function playTone(freq, duration = 0.12, type = 'sine', volume = 0.12) {
 function createInitialState(level = currentLevel) {
   currentLevel = level;
   elapsed = 0;
+  score = 0;
   gameState = 'playing';
   feedbackText = '';
   feedbackTimer = 0;
@@ -311,12 +313,15 @@ canvas.addEventListener('pointerdown', (e) => {
       }
       if (masterBelt.state === 'on_beat') {
         r.progress = Math.min(1, r.progress + 1 / r.stepsRequired);
+        score += 250;
         if (r.progress >= 1) {
           r.state = 'synced';
+          score += 250;
           playTone(680, 0.14);
           showFeedback(`${r.id} Synchronized!`);
           if (relays.every((relay) => relay.state === 'synced')) {
             gameState = 'won';
+            score += Math.max(0, Math.round(1000 - elapsed * 20));
             if (currentLevel >= unlockedLevel && unlockedLevel < 3) {
               unlockedLevel = currentLevel + 1;
             }
@@ -920,34 +925,42 @@ function drawHUD() {
   ctx.stroke();
 
   const syncedCount = relays.filter((r) => r.state === 'synced').length;
+  const syncProgress = Math.round(
+    (relays.reduce((sum, r) => sum + r.progress, 0) / relays.length) * 100
+  );
   const stability =
     crystal.state === 'shattered' || crystal.state === 'falling'
       ? 0
       : Math.max(0, Math.round((1 - Math.abs(crystal.offset) / crystal.maxOffset) * 100));
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.font = '700 14px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`LVL ${currentLevel}`, 18, HUD_HEIGHT / 2);
+  ctx.fillText(`LVL ${currentLevel}`, 16, HUD_HEIGHT / 2);
 
-  // Relay progress
+  // Relay status & Synchronization progress
   ctx.fillStyle = '#cbd5e1';
-  ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(`Relays: ${syncedCount}/${relays.length}`, 85, HUD_HEIGHT / 2);
+  ctx.font = '600 12px system-ui, sans-serif';
+  ctx.fillText(`Relays: ${syncedCount}/${relays.length}`, 72, HUD_HEIGHT / 2);
+  ctx.fillText(`Sync: ${syncProgress}%`, 158, HUD_HEIGHT / 2);
 
   // Stability meter
-  ctx.fillText('Stability:', 195, HUD_HEIGHT / 2);
+  ctx.fillText('Stability:', 235, HUD_HEIGHT / 2);
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(262, HUD_HEIGHT / 2 - 7, 110, 14);
+  ctx.fillRect(296, HUD_HEIGHT / 2 - 7, 96, 14);
   ctx.fillStyle = stability > 60 ? '#38bdf8' : stability > 25 ? '#f59e0b' : '#ef4444';
-  ctx.fillRect(262, HUD_HEIGHT / 2 - 7, (110 * stability) / 100, 14);
+  ctx.fillRect(296, HUD_HEIGHT / 2 - 7, (96 * stability) / 100, 14);
   ctx.strokeStyle = '#475569';
-  ctx.strokeRect(262, HUD_HEIGHT / 2 - 7, 110, 14);
+  ctx.strokeRect(296, HUD_HEIGHT / 2 - 7, 96, 14);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillText(`${stability}%`, 398, HUD_HEIGHT / 2);
 
-  // Time score
+  // Timer & Score
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillText(`Time: ${elapsed.toFixed(1)}s`, 390, HUD_HEIGHT / 2);
+  ctx.fillText(`Time: ${elapsed.toFixed(1)}s`, 450, HUD_HEIGHT / 2);
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillText(`Score: ${score}`, 548, HUD_HEIGHT / 2);
 
   drawButton(MENU_BTN_HUD, 'Menu');
   drawButton(RETRY_BTN, 'Retry');

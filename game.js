@@ -109,12 +109,14 @@ function createInitialState(level = currentLevel) {
     state: 'active', // 'active' | 'interactive' | 'synchronized'
   };
 
-  relays = [
-    { id: 'R1', x: 180, y: 155, radius: 26, phaseOffset: 0.2, state: 'unsynced' },
-    { id: 'R2', x: 350, y: 125, radius: 26, phaseOffset: 0.45, state: 'unsynced' },
-    { id: 'R3', x: 610, y: 125, radius: 26, phaseOffset: 0.7, state: 'unsynced' },
-    { id: 'R4', x: 780, y: 155, radius: 26, phaseOffset: 0.85, state: 'unsynced' },
-  ];
+  relays = isTutorial
+    ? [{ id: 'R1', x: 240, y: 155, radius: 28, phaseOffset: 0.25, state: 'unsynced' }]
+    : [
+        { id: 'R1', x: 180, y: 155, radius: 26, phaseOffset: 0.2, state: 'unsynced' },
+        { id: 'R2', x: 350, y: 125, radius: 26, phaseOffset: 0.45, state: 'unsynced' },
+        { id: 'R3', x: 610, y: 125, radius: 26, phaseOffset: 0.7, state: 'unsynced' },
+        { id: 'R4', x: 780, y: 155, radius: 26, phaseOffset: 0.85, state: 'unsynced' },
+      ];
 
   beam = {
     cx: LOGICAL_WIDTH / 2,

@@ -111,12 +111,17 @@ function createInitialState(level = currentLevel) {
   };
 
   relays = isTutorial
-    ? [{ id: 'R1', x: 240, y: 155, radius: 28, phaseOffset: 0.25, state: 'unsynced' }]
+    ? [{ id: 'R1', x: 240, y: 155, radius: 28, phaseOffset: 0.25, progress: 0, stepsRequired: 1, state: 'unsynced' }]
+    : level === 2
+    ? [
+        { id: 'R1', x: 240, y: 155, radius: 28, phaseOffset: 0.25, progress: 0, stepsRequired: 2, state: 'unsynced' },
+        { id: 'R2', x: 720, y: 155, radius: 28, phaseOffset: 0.65, progress: 0, stepsRequired: 2, state: 'unsynced' },
+      ]
     : [
-        { id: 'R1', x: 180, y: 155, radius: 26, phaseOffset: 0.2, state: 'unsynced' },
-        { id: 'R2', x: 350, y: 125, radius: 26, phaseOffset: 0.45, state: 'unsynced' },
-        { id: 'R3', x: 610, y: 125, radius: 26, phaseOffset: 0.7, state: 'unsynced' },
-        { id: 'R4', x: 780, y: 155, radius: 26, phaseOffset: 0.85, state: 'unsynced' },
+        { id: 'R1', x: 180, y: 155, radius: 26, phaseOffset: 0.2, progress: 0, stepsRequired: 2, state: 'unsynced' },
+        { id: 'R2', x: 350, y: 125, radius: 26, phaseOffset: 0.45, progress: 0, stepsRequired: 2, state: 'unsynced' },
+        { id: 'R3', x: 610, y: 125, radius: 26, phaseOffset: 0.7, progress: 0, stepsRequired: 2, state: 'unsynced' },
+        { id: 'R4', x: 780, y: 155, radius: 26, phaseOffset: 0.85, progress: 0, stepsRequired: 2, state: 'unsynced' },
       ];
 
   beam = {
@@ -285,16 +290,22 @@ canvas.addEventListener('pointerdown', (e) => {
         return;
       }
       if (masterBelt.state === 'on_beat') {
-        r.state = 'synced';
-        playTone(680, 0.14);
-        showFeedback(`${r.id} Synchronized!`);
-        if (relays.every((relay) => relay.state === 'synced')) {
-          gameState = 'won';
-          if (currentLevel >= unlockedLevel && unlockedLevel < 3) {
-            unlockedLevel = currentLevel + 1;
+        r.progress = Math.min(1, r.progress + 1 / r.stepsRequired);
+        if (r.progress >= 1) {
+          r.state = 'synced';
+          playTone(680, 0.14);
+          showFeedback(`${r.id} Synchronized!`);
+          if (relays.every((relay) => relay.state === 'synced')) {
+            gameState = 'won';
+            if (currentLevel >= unlockedLevel && unlockedLevel < 3) {
+              unlockedLevel = currentLevel + 1;
+            }
+            playTone(880, 0.25);
+            showFeedback('All Relays Synchronized!', 2.5);
           }
-          playTone(880, 0.25);
-          showFeedback('All Relays Synchronized!', 2.5);
+        } else {
+          playTone(540, 0.1);
+          showFeedback(`${r.id} Sync: ${Math.round(r.progress * 100)}%`);
         }
       } else {
         playTone(260, 0.1, 'triangle');
@@ -752,6 +763,20 @@ function drawRelays() {
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(r.id, r.x, r.y - r.radius - 10);
+
+    // Individual relay synchronization progress arc & status
+    if (r.progress > 0 && r.state !== 'synced') {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, r.radius + 5, -Math.PI / 2, -Math.PI / 2 + r.progress * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = r.state === 'synced' ? '#38bdf8' : r.state === 'blocked' ? '#64748b' : '#cbd5e1';
+    ctx.font = '600 10px system-ui, sans-serif';
+    const statusLabel = r.state === 'synced' ? 'SYNCED' : r.state === 'blocked' ? 'SHADOWED' : `${Math.round(r.progress * 100)}%`;
+    ctx.fillText(statusLabel, r.x, r.y + r.radius + 14);
   });
 }
 

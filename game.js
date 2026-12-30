@@ -142,6 +142,7 @@ function createInitialState(level = currentLevel) {
   crystal = {
     offset: 0,
     velocity: 0,
+    friction: isTutorial ? 0.982 : isHard ? 0.993 : 0.99,
     fallY: 0,
     fallVy: 0,
     size: 13,
@@ -435,7 +436,7 @@ function update(dt) {
     beam.state = Math.abs(beam.angle) > 0.08 ? 'tilting' : 'balanced';
 
     crystal.velocity += Math.sin(beam.angle) * beam.gravityFactor * dt;
-    crystal.velocity *= 0.985;
+    crystal.velocity *= crystal.friction;
     crystal.offset += crystal.velocity * dt;
 
     if (Math.abs(crystal.offset) > crystal.maxOffset) {

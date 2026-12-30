@@ -51,6 +51,7 @@ let feedbackText = '';
 let feedbackTimer = 0;
 
 let masterBelt = null;
+let masterClock = null;
 let relays = [];
 let beam = null;
 let crystal = null;
@@ -99,6 +100,13 @@ function createInitialState(level = currentLevel) {
     beatTolerance: isHard ? 0.18 : 0.22,
     beatProgress: 0,
     state: 'idle',
+  };
+
+  masterClock = {
+    cx: LOGICAL_WIDTH / 2,
+    cy: 138,
+    radius: 50,
+    state: 'active', // 'active' | 'interactive' | 'synchronized'
   };
 
   relays = [
@@ -254,6 +262,12 @@ canvas.addEventListener('pointerdown', (e) => {
 
   if (gameState !== 'playing') return;
 
+  if (isPointInCircle(pos.x, pos.y, masterClock.cx, masterClock.cy, masterClock.radius)) {
+    playTone(masterBelt.state === 'on_beat' ? 720 : 480, 0.1);
+    showFeedback(`Master Clock: ${masterClock.state.toUpperCase()}`);
+    return;
+  }
+
   for (const r of relays) {
     if (r.state !== 'synced' && isPointInCircle(pos.x, pos.y, r.x, r.y, r.radius + 6)) {
       if (isInPenumbra(r.x)) {
@@ -304,6 +318,12 @@ function update(dt) {
   }
   if (gameState !== 'playing') return;
 
+  if (isPointInCircle(pos.x, pos.y, masterClock.cx, masterClock.cy, masterClock.radius)) {
+    playTone(masterBelt.state === 'on_beat' ? 720 : 480, 0.1);
+    showFeedback(`Master Clock: ${masterClock.state.toUpperCase()}`);
+    return;
+  }
+
   elapsed += dt;
 
   masterBelt.beatProgress = (elapsed % masterBelt.beatPeriod) / masterBelt.beatPeriod;
@@ -311,6 +331,11 @@ function update(dt) {
     masterBelt.beatProgress <= masterBelt.beatTolerance ||
     masterBelt.beatProgress >= 1 - masterBelt.beatTolerance;
   masterBelt.state = onBeat ? 'on_beat' : 'idle';
+
+  const allSynced = relays.every((r) => r.state === 'synced');
+  const clockHovered =
+    pointer.inside && isPointInCircle(pointer.x, pointer.y, masterClock.cx, masterClock.cy, masterClock.radius);
+  masterClock.state = allSynced ? 'synchronized' : clockHovered ? 'interactive' : 'active';
 
   if (penumbra.active) {
     penumbra.x += penumbra.speed * dt;
@@ -533,6 +558,71 @@ function drawBackground() {
     ctx.arc(bx, 145, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+function drawMasterClock() {
+  const { cx, cy, radius, state } = masterClock;
+  const isSynced = state === 'synchronized';
+  const isInteractive = state === 'interactive';
+  const onBeat = masterBelt.state === 'on_beat';
+
+  // Outer halo
+  const halo = ctx.createRadialGradient(cx, cy, radius * 0.6, cx, cy, radius + 18);
+  halo.addColorStop(0, isSynced ? 'rgba(56, 189, 248, 0.35)' : onBeat ? 'rgba(251, 191, 36, 0.3)' : 'rgba(251, 191, 36, 0.08)');
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 18, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Clock face
+  ctx.fillStyle = isSynced ? '#0c2d48' : isInteractive ? '#1e293b' : '#0f172a';
+  ctx.strokeStyle = isSynced ? '#38bdf8' : isInteractive ? '#fef08a' : onBeat ? '#fbbf24' : '#64748b';
+  ctx.lineWidth = isSynced || isInteractive ? 3 : 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 12 hour tick marks
+  ctx.strokeStyle = isSynced ? '#7dd3fc' : '#94a3b8';
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (radius - 8), cy + Math.sin(a) * (radius - 8));
+    ctx.lineTo(cx + Math.cos(a) * (radius - 3), cy + Math.sin(a) * (radius - 3));
+    ctx.stroke();
+  }
+
+  // Rotating hands (fast second/beat hand + slower minute hand)
+  const beatAngle = masterBelt.beatProgress * Math.PI * 2 - Math.PI / 2;
+  const slowAngle = (elapsed * 0.25) % (Math.PI * 2) - Math.PI / 2;
+
+  ctx.strokeStyle = isSynced ? '#bae6fd' : '#e2e8f0';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(slowAngle) * (radius - 20), cy + Math.sin(slowAngle) * (radius - 20));
+  ctx.stroke();
+
+  ctx.strokeStyle = isSynced ? '#38bdf8' : '#fbbf24';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(beatAngle) * (radius - 10), cy + Math.sin(beatAngle) * (radius - 10));
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // State label
+  ctx.fillStyle = isSynced ? '#38bdf8' : isInteractive ? '#fef08a' : '#cbd5e1';
+  ctx.font = '700 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`MASTER CLOCK: ${state.toUpperCase()}`, cx, cy - radius - 10);
 }
 
 function drawMasterBelt() {
@@ -763,6 +853,7 @@ function render() {
   }
 
   drawBackground();
+  drawMasterClock();
   drawMasterBelt();
   drawRelays();
   drawTiltingBeamAndCrystal();

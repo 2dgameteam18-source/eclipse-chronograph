@@ -213,6 +213,24 @@ function isRelayShadowed(r) {
   return isInPenumbra(r.x) || isInUmbra(r.x, r.y);
 }
 
+function checkWinCondition() {
+  if (gameState !== 'playing') return;
+  const allSynced = relays.every((relay) => relay.state === 'synced');
+  if (!allSynced) return;
+
+  if (crystal.state === 'centered') {
+    gameState = 'won';
+    score += Math.max(0, Math.round(1000 - elapsed * 20));
+    if (currentLevel >= unlockedLevel && unlockedLevel < 3) {
+      unlockedLevel = currentLevel + 1;
+    }
+    playTone(880, 0.25);
+    showFeedback('All Relays Synchronized!', 2.5);
+  } else {
+    showFeedback('Center the crystal to complete!', 0.6);
+  }
+}
+
 function showFeedback(text, duration = 1.0) {
   feedbackText = text;
   feedbackTimer = duration;
@@ -319,15 +337,7 @@ canvas.addEventListener('pointerdown', (e) => {
           score += 250;
           playTone(680, 0.14);
           showFeedback(`${r.id} Synchronized!`);
-          if (relays.every((relay) => relay.state === 'synced')) {
-            gameState = 'won';
-            score += Math.max(0, Math.round(1000 - elapsed * 20));
-            if (currentLevel >= unlockedLevel && unlockedLevel < 3) {
-              unlockedLevel = currentLevel + 1;
-            }
-            playTone(880, 0.25);
-            showFeedback('All Relays Synchronized!', 2.5);
-          }
+          checkWinCondition();
         } else {
           playTone(540, 0.1);
           showFeedback(`${r.id} Sync: ${Math.round(r.progress * 100)}%`);
@@ -450,6 +460,7 @@ function update(dt) {
       playTone(220, 0.2, 'triangle', 0.12);
     } else if (Math.abs(crystal.offset) <= crystal.safeZone) {
       crystal.state = 'centered';
+      checkWinCondition();
     } else {
       crystal.state = 'drifting';
     }

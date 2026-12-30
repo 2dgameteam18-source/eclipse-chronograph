@@ -21,56 +21,85 @@ const RETRY_BTN = {
   height: 28,
 };
 
-// Pointer state in logical coordinates
+// Pointer & keyboard state
 const pointer = {
   x: LOGICAL_WIDTH / 2,
   y: LOGICAL_HEIGHT / 2,
   inside: false,
+  down: false,
 };
 
+const keys = {
+  left: false,
+  right: false,
+};
+
+// Game state
 let elapsed = 0;
 let lastTime = 0;
-let firstSuccessAchieved = false;
+let gameState = 'playing'; // 'playing' | 'won' | 'lost'
 let feedbackText = '';
 let feedbackTimer = 0;
 
-// Master beat cycle (1.6 seconds per beat)
-const BEAT_PERIOD = 1.6;
-const BEAT_TOLERANCE = 0.22; // +/- normalized window around beat
-
-// Usable staggered relays (high-contrast interactive objects)
+// Interactive objects (each with position, shape, and state)
+let masterBelt = null;
 let relays = [];
+let beam = null;
+let crystal = null;
+let penumbra = null;
 
-const masterBelt = {
-  x: 190,
-  y: 250,
-  width: 580,
-  height: 30,
-};
-
-// Later hazards (inactive in controlled tutorial room)
-const beam = {
-  cx: LOGICAL_WIDTH / 2,
-  cy: 405,
-  length: 300,
-};
-
-function resetTutorial() {
+function createInitialState() {
   elapsed = 0;
-  firstSuccessAchieved = false;
+  gameState = 'playing';
   feedbackText = '';
   feedbackTimer = 0;
+
+  masterBelt = {
+    x: 190,
+    y: 248,
+    width: 580,
+    height: 30,
+    beatPeriod: 1.6,
+    beatTolerance: 0.22,
+    beatProgress: 0,
+    state: 'idle', // 'idle' | 'on_beat'
+  };
+
   relays = [
-    { id: 'R1', x: 180, y: 155, radius: 26, phaseOffset: 0.2, synced: false },
-    { id: 'R2', x: 350, y: 125, radius: 26, phaseOffset: 0.45, synced: false },
-    { id: 'R3', x: 610, y: 125, radius: 26, phaseOffset: 0.7, synced: false },
-    { id: 'R4', x: 780, y: 155, radius: 26, phaseOffset: 0.85, synced: false },
+    { id: 'R1', x: 180, y: 155, radius: 26, phaseOffset: 0.2, state: 'unsynced' },
+    { id: 'R2', x: 350, y: 125, radius: 26, phaseOffset: 0.45, state: 'unsynced' },
+    { id: 'R3', x: 610, y: 125, radius: 26, phaseOffset: 0.7, state: 'unsynced' },
+    { id: 'R4', x: 780, y: 155, radius: 26, phaseOffset: 0.85, state: 'unsynced' },
   ];
+
+  beam = {
+    cx: LOGICAL_WIDTH / 2,
+    cy: 405,
+    length: 320,
+    thickness: 14,
+    angle: 0.03,
+    angularVelocity: 0,
+    maxAngle: 0.32,
+    state: 'balanced', // 'balanced' | 'tilting' | 'collapsed'
+  };
+
+  crystal = {
+    offset: 0, // position along beam (-length/2 .. +length/2)
+    velocity: 0,
+    size: 13, // diamond half-size
+    safeZone: 32,
+    maxOffset: 145,
+    state: 'centered', // 'centered' | 'drifting' | 'shattered'
+  };
+
+  penumbra = {
+    x: -140,
+    width: 190,
+    speed: 68,
+    state: 'creeping',
+  };
 }
 
-/**
- * Fit the 960x540 logical canvas to the window while preserving 16:9 aspect ratio.
- */
 function resizeCanvas() {
   const scale = Math.min(
     window.innerWidth / LOGICAL_WIDTH,
@@ -85,10 +114,6 @@ function resizeCanvas() {
   canvas.style.height = `${displayHeight}px`;
 }
 
-/**
- * Map client pointer coordinates to logical 960x540 canvas coordinates
- * using the canvas bounding rectangle.
- */
 function mapPointerToLogical(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) {
@@ -110,13 +135,13 @@ function isPointInCircle(px, py, cx, cy, radius) {
   return dx * dx + dy * dy <= radius * radius;
 }
 
-function getBeatProgress() {
-  return (elapsed % BEAT_PERIOD) / BEAT_PERIOD;
+function isInPenumbra(x) {
+  return Math.abs(x - penumbra.x) <= penumbra.width * 0.5;
 }
 
-function isOnMasterBeat() {
-  const p = getBeatProgress();
-  return p <= BEAT_TOLERANCE || p >= 1 - BEAT_TOLERANCE;
+function showFeedback(text, duration = 1.0) {
+  feedbackText = text;
+  feedbackTimer = duration;
 }
 
 canvas.addEventListener('pointermove', (e) => {
@@ -128,44 +153,123 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerleave', () => {
   pointer.inside = false;
+  pointer.down = false;
 });
 
 canvas.addEventListener('pointerdown', (e) => {
   const pos = mapPointerToLogical(e.clientX, e.clientY);
   pointer.x = pos.x;
   pointer.y = pos.y;
+  pointer.down = true;
 
   if (isPointInRect(pos.x, pos.y, RETRY_BTN)) {
-    resetTutorial();
+    createInitialState();
     return;
   }
 
+  if (gameState !== 'playing') return;
+
+  // Check relay clicks
   for (const r of relays) {
-    if (!r.synced && isPointInCircle(pos.x, pos.y, r.x, r.y, r.radius + 6)) {
-      if (isOnMasterBeat()) {
-        r.synced = true;
-        firstSuccessAchieved = true;
-        feedbackText = `${r.id} Synchronized!`;
-        feedbackTimer = 1.1;
-      } else {
-        feedbackText = 'Wait for the center beat!';
-        feedbackTimer = 0.9;
+    if (r.state !== 'synced' && isPointInCircle(pos.x, pos.y, r.x, r.y, r.radius + 6)) {
+      if (isInPenumbra(r.x)) {
+        showFeedback(`${r.id} shadowed by penumbra!`);
+        return;
       }
-      break;
+      if (masterBelt.state === 'on_beat') {
+        r.state = 'synced';
+        showFeedback(`${r.id} Synchronized!`);
+        if (relays.every((relay) => relay.state === 'synced')) {
+          gameState = 'won';
+          showFeedback('All Relays Synchronized!', 2.5);
+        }
+      } else {
+        showFeedback('Wait for the center beat!');
+      }
+      return;
     }
   }
 });
 
+canvas.addEventListener('pointerup', () => {
+  pointer.down = false;
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+  if (e.key === 'r' || e.key === 'R') createInitialState();
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+});
+
 function update(dt) {
-  elapsed += dt;
   if (feedbackTimer > 0) {
     feedbackTimer = Math.max(0, feedbackTimer - dt);
   }
+
+  if (gameState !== 'playing') return;
+
+  elapsed += dt;
+
+  // Update master beat
+  masterBelt.beatProgress = (elapsed % masterBelt.beatPeriod) / masterBelt.beatPeriod;
+  const onBeat =
+    masterBelt.beatProgress <= masterBelt.beatTolerance ||
+    masterBelt.beatProgress >= 1 - masterBelt.beatTolerance;
+  masterBelt.state = onBeat ? 'on_beat' : 'idle';
+
+  // Update creeping solar penumbra
+  penumbra.x += penumbra.speed * dt;
+  if (penumbra.x - penumbra.width * 0.5 > LOGICAL_WIDTH) {
+    penumbra.x = -penumbra.width * 0.5;
+  }
+
+  // Update relay shadow state
+  for (const r of relays) {
+    if (r.state !== 'synced') {
+      r.state = isInPenumbra(r.x) ? 'blocked' : 'unsynced';
+    }
+  }
+
+  // Beam control input (keyboard or pointer hold on left/right side of beam)
+  let tiltInput = 0;
+  if (keys.left) tiltInput -= 1;
+  if (keys.right) tiltInput += 1;
+  if (pointer.down && pointer.y > 320 && pointer.y < PLAYFIELD.y + PLAYFIELD.height) {
+    tiltInput += pointer.x < beam.cx ? -1 : 1;
+  }
+
+  // Penumbra dampens beam control if beam center is shadowed
+  const controlStrength = isInPenumbra(beam.cx) ? 0.35 : 1.0;
+
+  // Gentle solar disturbance + player counter-tilt
+  const disturbance = Math.sin(elapsed * 1.1) * 0.14;
+  beam.angularVelocity += (tiltInput * 0.9 * controlStrength + disturbance - beam.angle * 1.4) * dt;
+  beam.angularVelocity *= 0.92;
+  beam.angle = Math.max(-beam.maxAngle, Math.min(beam.maxAngle, beam.angle + beam.angularVelocity * dt));
+  beam.state = Math.abs(beam.angle) > 0.08 ? 'tilting' : 'balanced';
+
+  // Crystal physics on the tilting beam
+  crystal.velocity += Math.sin(beam.angle) * 260 * dt;
+  crystal.velocity *= 0.985;
+  crystal.offset += crystal.velocity * dt;
+
+  if (Math.abs(crystal.offset) > crystal.maxOffset) {
+    crystal.state = 'shattered';
+    beam.state = 'collapsed';
+    gameState = 'lost';
+    showFeedback('Crystal Payload Shattered!', 2.5);
+  } else if (Math.abs(crystal.offset) <= crystal.safeZone) {
+    crystal.state = 'centered';
+  } else {
+    crystal.state = 'drifting';
+  }
 }
 
-/**
- * Low-contrast muted background: observatory dome, stars, and dormant balconies.
- */
 function drawBackground() {
   const skyGrad = ctx.createLinearGradient(0, PLAYFIELD.y, 0, PLAYFIELD.y + PLAYFIELD.height);
   skyGrad.addColorStop(0, '#060812');
@@ -173,19 +277,7 @@ function drawBackground() {
   ctx.fillStyle = skyGrad;
   ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
 
-  // Subtle background stars
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
-  const stars = [
-    [120, 85], [240, 70], [410, 90], [560, 75], [710, 88], [840, 100],
-    [150, 210], [810, 215], [480, 130], [290, 195], [670, 195],
-  ];
-  for (const [sx, sy] of stars) {
-    ctx.beginPath();
-    ctx.arc(sx, sy, 1.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Muted observatory dome arch & ribs
+  // Observatory dome arch & ribs
   ctx.save();
   ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
   ctx.lineWidth = 2;
@@ -202,7 +294,7 @@ function drawBackground() {
   }
   ctx.restore();
 
-  // Low-contrast observatory balconies
+  // Observatory balconies
   ctx.fillStyle = '#0f1629';
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.5;
@@ -215,20 +307,11 @@ function drawBackground() {
   ctx.roundRect(545, 145, 340, 44, 8);
   ctx.fill();
   ctx.stroke();
-
-  // Dormant / inactive hazard indicator (Penumbra & Crystal Beam)
-  ctx.fillStyle = 'rgba(100, 116, 139, 0.45)';
-  ctx.font = '500 11px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('SOLAR PENUMBRA: INACTIVE (TUTORIAL)', LOGICAL_WIDTH / 2, 72);
 }
 
-/**
- * High-contrast usable Master Chronograph Belt.
- */
 function drawMasterBelt() {
-  const { x, y, width, height } = masterBelt;
-  const onBeat = isOnMasterBeat();
+  const { x, y, width, height, beatProgress, state } = masterBelt;
+  const onBeat = state === 'on_beat';
 
   ctx.fillStyle = '#162038';
   ctx.strokeStyle = onBeat ? '#fbbf24' : '#64748b';
@@ -238,7 +321,6 @@ function drawMasterBelt() {
   ctx.fill();
   ctx.stroke();
 
-  // Center beat target zone
   const centerX = LOGICAL_WIDTH / 2;
   ctx.fillStyle = onBeat ? 'rgba(251, 191, 36, 0.3)' : 'rgba(251, 191, 36, 0.12)';
   ctx.strokeStyle = '#fbbf24';
@@ -248,9 +330,7 @@ function drawMasterBelt() {
   ctx.fill();
   ctx.stroke();
 
-  // Moving beat pulse
-  const progress = getBeatProgress();
-  const pulseX = x + progress * width;
+  const pulseX = x + beatProgress * width;
   ctx.fillStyle = onBeat ? '#fef08a' : '#f59e0b';
   ctx.beginPath();
   ctx.arc(pulseX, y + height / 2, onBeat ? 9 : 6, 0, Math.PI * 2);
@@ -262,39 +342,38 @@ function drawMasterBelt() {
   ctx.fillText('MASTER BEAT BELT', centerX, y - 14);
 }
 
-/**
- * High-contrast usable Staggered Relays.
- */
 function drawRelays() {
-  const onBeat = isOnMasterBeat();
-
-  relays.forEach((r, idx) => {
+  relays.forEach((r) => {
     const hovered =
-      !r.synced &&
+      r.state === 'unsynced' &&
       pointer.inside &&
       isPointInCircle(pointer.x, pointer.y, r.x, r.y, r.radius + 6);
 
-    // Connector line to master belt
-    ctx.strokeStyle = r.synced ? '#38bdf8' : 'rgba(245, 158, 11, 0.45)';
-    ctx.lineWidth = r.synced ? 2.5 : 1.5;
+    ctx.strokeStyle =
+      r.state === 'synced'
+        ? '#38bdf8'
+        : r.state === 'blocked'
+        ? 'rgba(100, 116, 139, 0.35)'
+        : 'rgba(245, 158, 11, 0.45)';
+    ctx.lineWidth = r.state === 'synced' ? 2.5 : 1.5;
     ctx.beginPath();
     ctx.moveTo(r.x, r.y + r.radius);
     ctx.lineTo(r.x, masterBelt.y);
     ctx.stroke();
 
-    // Relay body (high contrast)
-    ctx.fillStyle = r.synced ? '#0c2d48' : hovered ? '#292524' : '#1e293b';
-    ctx.strokeStyle = r.synced ? '#38bdf8' : hovered ? '#fef08a' : '#fbbf24';
-    ctx.lineWidth = hovered || r.synced ? 3 : 2.5;
+    ctx.fillStyle =
+      r.state === 'synced' ? '#0c2d48' : r.state === 'blocked' ? '#0f172a' : hovered ? '#292524' : '#1e293b';
+    ctx.strokeStyle =
+      r.state === 'synced' ? '#38bdf8' : r.state === 'blocked' ? '#475569' : hovered ? '#fef08a' : '#fbbf24';
+    ctx.lineWidth = hovered || r.state === 'synced' ? 3 : 2.5;
     ctx.beginPath();
     ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Relay hand (aligned to master beat when synced, staggered otherwise)
-    const beatAngle = getBeatProgress() * Math.PI * 2 - Math.PI / 2;
-    const angle = r.synced ? beatAngle : beatAngle + r.phaseOffset * Math.PI * 2;
-    ctx.strokeStyle = r.synced ? '#bae6fd' : '#fde68a';
+    const beatAngle = masterBelt.beatProgress * Math.PI * 2 - Math.PI / 2;
+    const angle = r.state === 'synced' ? beatAngle : beatAngle + r.phaseOffset * Math.PI * 2;
+    ctx.strokeStyle = r.state === 'synced' ? '#bae6fd' : r.state === 'blocked' ? '#64748b' : '#fde68a';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(r.x, r.y);
@@ -304,63 +383,72 @@ function drawRelays() {
     );
     ctx.stroke();
 
-    // Label
-    ctx.fillStyle = r.synced ? '#38bdf8' : '#f8fafc';
+    ctx.fillStyle = r.state === 'synced' ? '#38bdf8' : r.state === 'blocked' ? '#64748b' : '#f8fafc';
     ctx.font = '700 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(r.id, r.x, r.y - r.radius - 10);
-
-    // First interaction hint (removed after first success)
-    if (idx === 0 && !firstSuccessAchieved && !r.synced) {
-      ctx.fillStyle = onBeat ? '#fef08a' : '#fbbf24';
-      ctx.font = '600 12px system-ui, sans-serif';
-      ctx.fillText('Click relay on the beat', r.x, r.y + r.radius + 18);
-    }
   });
 }
 
-/**
- * Inactive crystal pedestal (kept dormant in tutorial room).
- */
-function drawInactiveCrystalPedestal() {
+function drawTiltingBeamAndCrystal() {
   ctx.save();
   ctx.translate(beam.cx, beam.cy);
-  ctx.globalAlpha = 0.35;
 
   // Fulcrum
   ctx.fillStyle = '#334155';
   ctx.beginPath();
-  ctx.moveTo(-16, 24);
-  ctx.lineTo(16, 24);
+  ctx.moveTo(-18, 28);
+  ctx.lineTo(18, 28);
   ctx.lineTo(0, 4);
   ctx.closePath();
   ctx.fill();
 
-  // Level beam
+  // Tilting beam
+  ctx.rotate(beam.angle);
   ctx.fillStyle = '#1e293b';
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = beam.state === 'collapsed' ? '#ef4444' : '#64748b';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-beam.length / 2, -6, beam.length, 12, 5);
+  ctx.roundRect(-beam.length / 2, -beam.thickness / 2, beam.length, beam.thickness, 6);
   ctx.fill();
   ctx.stroke();
 
-  // Dormant crystal
-  ctx.fillStyle = '#64748b';
-  ctx.beginPath();
-  ctx.moveTo(0, -24);
-  ctx.lineTo(10, -12);
-  ctx.lineTo(0, -2);
-  ctx.lineTo(-10, -12);
-  ctx.closePath();
-  ctx.fill();
+  // Center safe zone
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
+  ctx.strokeRect(-crystal.safeZone, -beam.thickness / 2 - 2, crystal.safeZone * 2, beam.thickness + 4);
+
+  // Fragile crystal payload
+  if (crystal.state !== 'shattered') {
+    ctx.fillStyle = crystal.state === 'centered' ? '#38bdf8' : '#f59e0b';
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(crystal.offset, -beam.thickness / 2 - crystal.size * 2);
+    ctx.lineTo(crystal.offset + crystal.size, -beam.thickness / 2 - crystal.size);
+    ctx.lineTo(crystal.offset, -beam.thickness / 2);
+    ctx.lineTo(crystal.offset - crystal.size, -beam.thickness / 2 - crystal.size);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   ctx.restore();
 
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
-  ctx.font = '500 11px system-ui, sans-serif';
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '600 11px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('CRYSTAL BEAM: LOCKED (TUTORIAL)', beam.cx, beam.cy + 42);
+  ctx.fillText('TILTING BEAM & CRYSTAL PAYLOAD (A/D or Click Sides)', beam.cx, beam.cy + 46);
+}
+
+function drawPenumbra() {
+  const halfW = penumbra.width * 0.5;
+  const grad = ctx.createLinearGradient(penumbra.x - halfW, 0, penumbra.x + halfW, 0);
+  grad.addColorStop(0, 'rgba(4, 6, 14, 0)');
+  grad.addColorStop(0.5, 'rgba(4, 6, 14, 0.68)');
+  grad.addColorStop(1, 'rgba(4, 6, 14, 0)');
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
 }
 
 function drawHUD() {
@@ -373,19 +461,22 @@ function drawHUD() {
   ctx.lineTo(LOGICAL_WIDTH, HUD_HEIGHT);
   ctx.stroke();
 
-  const syncedCount = relays.filter((r) => r.synced).length;
+  const syncedCount = relays.filter((r) => r.state === 'synced').length;
 
   ctx.fillStyle = '#f8fafc';
   ctx.font = '700 16px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('ECLIPSE CHRONOGRAPH — TUTORIAL', 18, HUD_HEIGHT / 2);
+  ctx.fillText('ECLIPSE CHRONOGRAPH', 18, HUD_HEIGHT / 2);
 
-  ctx.fillStyle = syncedCount === relays.length ? '#38bdf8' : '#cbd5e1';
+  ctx.fillStyle = '#cbd5e1';
   ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(`Relays Synced: ${syncedCount}/${relays.length}`, 340, HUD_HEIGHT / 2);
+  ctx.fillText(
+    `Relays: ${syncedCount}/${relays.length}   |   Crystal: ${crystal.state.toUpperCase()}`,
+    255,
+    HUD_HEIGHT / 2
+  );
 
-  // Retry button
   const hovered = pointer.inside && isPointInRect(pointer.x, pointer.y, RETRY_BTN);
   ctx.fillStyle = hovered ? '#334155' : '#1e293b';
   ctx.strokeStyle = hovered ? '#38bdf8' : '#475569';
@@ -412,15 +503,16 @@ function drawInstructionsBar() {
   ctx.lineTo(LOGICAL_WIDTH, y);
   ctx.stroke();
 
-  const allSynced = relays.every((r) => r.synced);
-  ctx.fillStyle = allSynced ? '#38bdf8' : '#cbd5e1';
+  ctx.fillStyle = gameState === 'won' ? '#38bdf8' : gameState === 'lost' ? '#f87171' : '#cbd5e1';
   ctx.font = '500 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    allSynced
-      ? 'Tutorial Complete! All relays synchronized to the master beat. Click Retry to practice again.'
-      : 'Tutorial: Click each staggered relay when the amber pulse enters the center beat zone.',
+    gameState === 'won'
+      ? 'Success! All relays synchronized. Click Retry or press R to reset.'
+      : gameState === 'lost'
+      ? 'Crystal shattered! Click Retry or press R to reset.'
+      : 'Click unshadowed relays on the center beat; use A/D (or click beam sides) to keep the crystal centered.',
     LOGICAL_WIDTH / 2,
     y + INSTRUCTIONS_HEIGHT / 2
   );
@@ -428,9 +520,9 @@ function drawInstructionsBar() {
 
 function drawFeedback() {
   if (feedbackTimer <= 0 || !feedbackText) return;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
   ctx.beginPath();
-  ctx.roundRect(LOGICAL_WIDTH / 2 - 120, 305, 240, 30, 8);
+  ctx.roundRect(LOGICAL_WIDTH / 2 - 140, 305, 280, 30, 8);
   ctx.fill();
 
   ctx.fillStyle = '#f8fafc';
@@ -446,7 +538,8 @@ function render() {
   drawBackground();
   drawMasterBelt();
   drawRelays();
-  drawInactiveCrystalPedestal();
+  drawTiltingBeamAndCrystal();
+  drawPenumbra();
   drawFeedback();
   drawHUD();
   drawInstructionsBar();
@@ -462,7 +555,7 @@ function gameLoop(timestamp) {
   requestAnimationFrame(gameLoop);
 }
 
-resetTutorial();
+createInitialState();
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 requestAnimationFrame(gameLoop);

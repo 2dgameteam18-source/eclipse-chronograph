@@ -134,10 +134,12 @@ function createInitialState(level = currentLevel) {
   crystal = {
     offset: 0,
     velocity: 0,
+    fallY: 0,
+    fallVy: 0,
     size: 13,
     safeZone: 32,
     maxOffset: 145,
-    state: 'centered',
+    state: 'centered', // 'centered' | 'drifting' | 'falling' | 'shattered'
   };
 
   penumbra = {
@@ -353,6 +355,20 @@ function update(dt) {
   }
 
   if (beam.active) {
+    if (crystal.state === 'falling') {
+      crystal.fallVy += 680 * dt;
+      crystal.fallY += crystal.fallVy * dt;
+      crystal.offset += crystal.velocity * dt;
+      if (crystal.fallY > 110) {
+        crystal.state = 'shattered';
+        beam.state = 'collapsed';
+        gameState = 'lost';
+        playTone(140, 0.3, 'sawtooth', 0.14);
+        showFeedback('Game Over — Crystal Shattered!', 2.5);
+      }
+      return;
+    }
+
     let tiltInput = 0;
     if (keys.left) tiltInput -= 1;
     if (keys.right) tiltInput += 1;
@@ -372,11 +388,9 @@ function update(dt) {
     crystal.offset += crystal.velocity * dt;
 
     if (Math.abs(crystal.offset) > crystal.maxOffset) {
-      crystal.state = 'shattered';
-      beam.state = 'collapsed';
-      gameState = 'lost';
-      playTone(140, 0.3, 'sawtooth', 0.14);
-      showFeedback('Crystal Payload Shattered!', 2.5);
+      crystal.state = 'falling';
+      crystal.fallVy = 40;
+      playTone(220, 0.2, 'triangle', 0.12);
     } else if (Math.abs(crystal.offset) <= crystal.safeZone) {
       crystal.state = 'centered';
     } else {
@@ -731,7 +745,7 @@ function drawTiltingBeamAndCrystal() {
   ctx.strokeRect(-crystal.safeZone, -beam.thickness / 2 - 2, crystal.safeZone * 2, beam.thickness + 4);
 
   if (crystal.state !== 'shattered') {
-    const cy = -beam.thickness / 2 - crystal.size;
+    const cy = -beam.thickness / 2 - crystal.size + crystal.fallY;
     const glow = ctx.createRadialGradient(crystal.offset, cy, 2, crystal.offset, cy, crystal.size * 2.6);
     glow.addColorStop(0, crystal.state === 'centered' ? 'rgba(56, 189, 248, 0.7)' : 'rgba(245, 158, 11, 0.7)');
     glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
@@ -740,14 +754,14 @@ function drawTiltingBeamAndCrystal() {
     ctx.arc(crystal.offset, cy, crystal.size * 2.6, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = crystal.state === 'centered' ? '#38bdf8' : '#f59e0b';
+    ctx.fillStyle = crystal.state === 'centered' ? '#38bdf8' : crystal.state === 'falling' ? '#ef4444' : '#f59e0b';
     ctx.strokeStyle = '#e0f2fe';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(crystal.offset, -beam.thickness / 2 - crystal.size * 2);
-    ctx.lineTo(crystal.offset + crystal.size, -beam.thickness / 2 - crystal.size);
-    ctx.lineTo(crystal.offset, -beam.thickness / 2);
-    ctx.lineTo(crystal.offset - crystal.size, -beam.thickness / 2 - crystal.size);
+    ctx.moveTo(crystal.offset, cy - crystal.size);
+    ctx.lineTo(crystal.offset + crystal.size, cy);
+    ctx.lineTo(crystal.offset, cy + crystal.size);
+    ctx.lineTo(crystal.offset - crystal.size, cy);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -788,20 +802,34 @@ function drawHUD() {
   ctx.stroke();
 
   const syncedCount = relays.filter((r) => r.state === 'synced').length;
+  const stability =
+    crystal.state === 'shattered' || crystal.state === 'falling'
+      ? 0
+      : Math.max(0, Math.round((1 - Math.abs(crystal.offset) / crystal.maxOffset) * 100));
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 16px system-ui, sans-serif';
+  ctx.font = '700 15px system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`ECLIPSE CHRONOGRAPH — LVL ${currentLevel}`, 18, HUD_HEIGHT / 2);
+  ctx.fillText(`LVL ${currentLevel}`, 18, HUD_HEIGHT / 2);
 
+  // Relay progress
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillText(
-    `Relays: ${syncedCount}/${relays.length}   |   Crystal: ${crystal.state.toUpperCase()}`,
-    315,
-    HUD_HEIGHT / 2
-  );
+  ctx.fillText(`Relays: ${syncedCount}/${relays.length}`, 85, HUD_HEIGHT / 2);
+
+  // Stability meter
+  ctx.fillText('Stability:', 195, HUD_HEIGHT / 2);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(262, HUD_HEIGHT / 2 - 7, 110, 14);
+  ctx.fillStyle = stability > 60 ? '#38bdf8' : stability > 25 ? '#f59e0b' : '#ef4444';
+  ctx.fillRect(262, HUD_HEIGHT / 2 - 7, (110 * stability) / 100, 14);
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(262, HUD_HEIGHT / 2 - 7, 110, 14);
+
+  // Time score
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillText(`Time: ${elapsed.toFixed(1)}s`, 390, HUD_HEIGHT / 2);
 
   drawButton(MENU_BTN_HUD, 'Menu');
   drawButton(RETRY_BTN, 'Retry');

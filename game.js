@@ -26,7 +26,7 @@ const MENU_BUTTONS = {
 };
 
 const LEVEL_BUTTONS = [
-  { level: 1, x: 260, y: 185, width: 440, height: 56, title: 'Level 1: Tutorial Room', desc: 'Master beat alignment (hazards inactive)' },
+  { level: 1, x: 260, y: 185, width: 440, height: 56, title: 'Level 1: The First Light', desc: 'Observatory dawn — master beat alignment' },
   { level: 2, x: 260, y: 255, width: 440, height: 56, title: 'Level 2: Solar Penumbra', desc: 'Creeping penumbra & tilting crystal beam' },
   { level: 3, x: 260, y: 325, width: 440, height: 56, title: 'Level 3: Eclipse Surge', desc: 'Faster beat, swift penumbra, strong tilt' },
 ];
@@ -463,14 +463,32 @@ function drawHowToPlay() {
 }
 
 function drawBackground() {
+  const isFirstLight = currentLevel === 1;
   const skyGrad = ctx.createLinearGradient(0, PLAYFIELD.y, 0, PLAYFIELD.y + PLAYFIELD.height);
   skyGrad.addColorStop(0, '#060812');
-  skyGrad.addColorStop(1, '#0b1020');
+  skyGrad.addColorStop(0.7, isFirstLight ? '#131b33' : '#0b1020');
+  skyGrad.addColorStop(1, isFirstLight ? '#2a1f2d' : '#0b1020');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
 
+  // First Light horizon glow in Level 1
+  if (isFirstLight) {
+    const dawnGlow = ctx.createRadialGradient(
+      LOGICAL_WIDTH / 2,
+      PLAYFIELD.y + PLAYFIELD.height,
+      20,
+      LOGICAL_WIDTH / 2,
+      PLAYFIELD.y + PLAYFIELD.height,
+      360
+    );
+    dawnGlow.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+    dawnGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = dawnGlow;
+    ctx.fillRect(PLAYFIELD.x, PLAYFIELD.y, PLAYFIELD.width, PLAYFIELD.height);
+  }
+
   ctx.save();
-  ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
+  ctx.strokeStyle = isFirstLight ? 'rgba(100, 116, 139, 0.45)' : 'rgba(51, 65, 85, 0.35)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(LOGICAL_WIDTH / 2, 470, 410, Math.PI, 0, false);
@@ -485,8 +503,9 @@ function drawBackground() {
   }
   ctx.restore();
 
+  // Observatory balcony platforms
   ctx.fillStyle = '#0f1629';
-  ctx.strokeStyle = '#1e293b';
+  ctx.strokeStyle = isFirstLight ? '#334155' : '#1e293b';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(75, 145, 340, 44, 8);
@@ -497,6 +516,23 @@ function drawBackground() {
   ctx.roundRect(545, 145, 340, 44, 8);
   ctx.fill();
   ctx.stroke();
+
+  // Glowing observatory lanterns / beacons on platforms
+  const beacons = [100, 390, 570, 860];
+  for (const bx of beacons) {
+    const glow = ctx.createRadialGradient(bx, 145, 2, bx, 145, 22);
+    glow.addColorStop(0, 'rgba(251, 191, 36, 0.65)');
+    glow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(bx, 145, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(bx, 145, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawMasterBelt() {
